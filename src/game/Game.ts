@@ -22,6 +22,7 @@ export function createGame(opts: GameOptions): Disposable {
 
   const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 900);
   camera.position.set(0, 1.7, 0);
+  scene.add(camera);
 
   const input = new Input(canvas);
   const audio = new GameAudio();
@@ -335,6 +336,8 @@ export function createGame(opts: GameOptions): Disposable {
     height: 1.7,
     grounded: false,
     stamina: 1,
+    health: 100,
+    maxHealth: 100,
     distance: 0,
     alive: true,
     mantleT: 0,
@@ -371,7 +374,42 @@ export function createGame(opts: GameOptions): Disposable {
       pos: mesh.position.clone(),
       vel: new THREE.Vector3(),
       mesh,
-      hp: kind === "weak" ? 1 : kind === "lurker" ? 2 : 999
+      hp: kind === "weak" ? 2 : kind === "lurker" ? 4 : 10
+    });
+    const dbgSize = kind === "strong" ? new THREE.Vector3(1.1, 2.1, 1.1) : kind === "lurker" ? new THREE.Vector3(0.9, 1.8, 0.9) : new THREE.Vector3(0.75, 1.5, 0.75);
+    const dbg = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(dbgSize.x, dbgSize.y, dbgSize.z)), debugMatEnemy);
+    dbg.position.copy(mesh.position);
+    debugGroup.add(dbg);
+    enemyDebugBoxes.push(dbg);
+    const aggroRadius = kind === "strong" ? 20 : kind === "lurker" ? 17 : 15;
+    const aggroRing = makeXZRing(aggroRadius, debugMatAggro);
+    aggroRing.position.set(mesh.position.x, 0.05, mesh.position.z);
+    debugGroup.add(aggroRing);
+    enemyAggroRings.push(aggroRing);
+  }
+
+  function spawnEnemyAhead(kind: EnemyKind, zAhead = 18) {
+    const geom =
+      kind === "weak"
+        ? new THREE.CapsuleGeometry(0.35, 1.0, 6, 10)
+        : kind === "strong"
+        ? new THREE.CapsuleGeometry(0.55, 1.6, 8, 12)
+        : new THREE.CapsuleGeometry(0.4, 1.3, 8, 12);
+    const mat = kind === "weak" ? weakMat : kind === "strong" ? strongMat : lurkerMat;
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.castShadow = true;
+    // Front ambushes are lane-biased so dodging left/right is meaningful.
+    const lane = rng() < 0.5 ? -1 : 1;
+    const x = lane * (1.2 + rng() * 2.2);
+    const y = kind === "weak" ? 0.95 : kind === "strong" ? 1.35 : 1.1;
+    mesh.position.set(x, y, player.pos.z + zAhead + rng() * 10);
+    enemyGroup.add(mesh);
+    enemies.push({
+      kind,
+      pos: mesh.position.clone(),
+      vel: new THREE.Vector3(),
+      mesh,
+      hp: kind === "weak" ? 2 : kind === "lurker" ? 4 : 10
     });
     const dbgSize = kind === "strong" ? new THREE.Vector3(1.1, 2.1, 1.1) : kind === "lurker" ? new THREE.Vector3(0.9, 1.8, 0.9) : new THREE.Vector3(0.75, 1.5, 0.75);
     const dbg = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(dbgSize.x, dbgSize.y, dbgSize.z)), debugMatEnemy);
@@ -394,16 +432,33 @@ export function createGame(opts: GameOptions): Disposable {
   const weaponPivot = new THREE.Group();
   const weaponHandle = new THREE.Mesh(
     new THREE.CylinderGeometry(0.03, 0.03, 0.46, 10),
-    new THREE.MeshStandardMaterial({ color: 0x2f3036, roughness: 0.85, metalness: 0.15 })
+    new THREE.MeshStandardMaterial({ color: 0x2f3036, roughness: 0.85, metalness: 0.15, emissive: 0x101010, emissiveIntensity: 0.8, fog: false })
   );
+  weaponHandle.frustumCulled = false;
+  (weaponHandle.material as THREE.MeshStandardMaterial).depthTest = false;
+  (weaponHandle.material as THREE.MeshStandardMaterial).depthWrite = false;
+  weaponHandle.renderOrder = 999;
   weaponHandle.rotation.z = Math.PI * 0.5;
-  weaponHandle.position.set(0.16, -0.1, -0.05);
+  weaponHandle.position.set(0.18, -0.08, -0.04);
   const weaponBlade = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.05, 0.03),
-    new THREE.MeshStandardMaterial({ color: 0xb9c2d4, roughness: 0.25, metalness: 0.85, emissive: 0x22110a, emissiveIntensity: 0.2 })
+    new THREE.BoxGeometry(0.56, 0.07, 0.04),
+    new THREE.MeshStandardMaterial({ color: 0xd8e3ff, roughness: 0.25, metalness: 0.85, emissive: 0x6633ff, emissiveIntensity: 1.2, fog: false })
   );
-  weaponBlade.position.set(0.38, -0.1, -0.05);
-  weaponPivot.add(weaponHandle, weaponBlade);
+  weaponBlade.frustumCulled = false;
+  (weaponBlade.material as THREE.MeshStandardMaterial).depthTest = false;
+  (weaponBlade.material as THREE.MeshStandardMaterial).depthWrite = false;
+  weaponBlade.renderOrder = 999;
+  weaponBlade.position.set(0.48, -0.08, -0.04);
+  const weaponGuard = new THREE.Mesh(
+    new THREE.BoxGeometry(0.07, 0.12, 0.05),
+    new THREE.MeshStandardMaterial({ color: 0x8df1ff, emissive: 0x1a7a88, emissiveIntensity: 1.4, metalness: 0.5, roughness: 0.35, fog: false })
+  );
+  (weaponGuard.material as THREE.MeshStandardMaterial).depthTest = false;
+  (weaponGuard.material as THREE.MeshStandardMaterial).depthWrite = false;
+  weaponGuard.frustumCulled = false;
+  weaponGuard.renderOrder = 999;
+  weaponGuard.position.set(0.26, -0.08, -0.04);
+  weaponPivot.add(weaponHandle, weaponBlade, weaponGuard);
   camera.add(weaponPivot);
 
   // Mood zones (silent -> strong enemy)
@@ -413,7 +468,7 @@ export function createGame(opts: GameOptions): Disposable {
   let forcedStrong = false;
 
   // HUD
-  const hud: HudState = { distance: 0, speed: 0, stamina01: 1, threat01: 0, mood01: 0, enemies: 0, strongs: 0 };
+  const hud: HudState = { distance: 0, speed: 0, health01: 1, stamina01: 1, threat01: 0, mood01: 0, enemies: 0, strongs: 0 };
   const setHud = (partial: Partial<HudState>) => {
     Object.assign(hud, partial);
     opts.onHud?.(hud);
@@ -425,6 +480,8 @@ export function createGame(opts: GameOptions): Disposable {
   let barricadeCooldown = 0;
   let beaconCooldown = 0;
   let lurkerSpawnCooldown = 6;
+  let frontSpawnCooldown = 8;
+  let playerDamageCooldown = 0;
 
   // Resize
   function resize() {
@@ -519,10 +576,12 @@ export function createGame(opts: GameOptions): Disposable {
     barricadeCooldown = Math.max(0, barricadeCooldown - dt);
     beaconCooldown = Math.max(0, beaconCooldown - dt);
     lurkerSpawnCooldown = Math.max(0, lurkerSpawnCooldown - dt);
+    frontSpawnCooldown = Math.max(0, frontSpawnCooldown - dt);
+    playerDamageCooldown = Math.max(0, playerDamageCooldown - dt);
 
     if (player.alive && look.pointerLocked) {
       if (input.isAttacking() && attackCooldown <= 0) {
-        attackCooldown = 0.22;
+        attackCooldown = 0.14;
         attackAnim = 1;
         const hit = tryMeleeHit();
         if (hit) audio.playHit(0.18);
@@ -559,6 +618,18 @@ export function createGame(opts: GameOptions): Disposable {
         lurkerSpawnCooldown = 5 + rng() * 4;
         // spawn lurker slightly off the road, then let it cut across
         spawnEnemy("lurker", 30 + rng() * 14);
+      }
+      // Front ambush spawns create dodge-or-fight moments.
+      if (hud.distance > 70 && frontSpawnCooldown <= 0 && enemies.length < 11) {
+        const roll = rng();
+        if (roll < 0.62) {
+          spawnEnemyAhead("weak", 16 + rng() * 10);
+        } else if (roll < 0.9) {
+          spawnEnemyAhead("lurker", 18 + rng() * 12);
+        } else {
+          spawnEnemyAhead("strong", 22 + rng() * 14);
+        }
+        frontSpawnCooldown = 3.6 + rng() * 2.2;
       }
     }
 
@@ -648,8 +719,15 @@ export function createGame(opts: GameOptions): Disposable {
         const dCatch = horizontalDist(e.pos, player.pos);
         const catchRadius = e.kind === "strong" ? 0.9 : e.kind === "lurker" ? 0.85 : 0.75;
         if (dCatch < catchRadius && Math.abs(e.pos.y - player.pos.y) < 1.3) {
-          player.alive = false;
-          setHud({ message: "CAUGHT. Click to restart." });
+          if (playerDamageCooldown <= 0) {
+            const damage = e.kind === "strong" ? 20 : e.kind === "weak" ? 10 : 12;
+            player.health = Math.max(0, player.health - damage);
+            playerDamageCooldown = 0.45;
+            if (player.health <= 0) {
+              player.alive = false;
+              setHud({ message: "You died. Click to restart." });
+            }
+          }
         }
       }
     }
@@ -681,9 +759,10 @@ export function createGame(opts: GameOptions): Disposable {
     const speed01 = THREE.MathUtils.clamp(Math.sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z) / 10, 0, 1);
     const bob = Math.sin(t * 10.5) * 0.012 * speed01;
     const swing = 1 - Math.pow(1 - attackAnim, 2);
-    weaponPivot.position.set(0.35 + bob, -0.31 + Math.abs(bob) * 0.6, -0.45);
-    weaponPivot.rotation.set(-0.25 + swing * 0.7, -0.55 - swing * 1.0, -0.1 + swing * 0.4);
-    weaponBlade.material.emissiveIntensity = 0.2 + swing * 0.8;
+    weaponPivot.position.set(0.62 + bob, -0.48 + Math.abs(bob) * 0.6, -0.86);
+    weaponPivot.scale.set(1.25, 1.25, 1.25);
+    weaponPivot.rotation.set(-0.2 + swing * 0.95, -0.48 - swing * 1.15, -0.04 + swing * 0.5);
+    weaponBlade.material.emissiveIntensity = 0.8 + swing * 2.2;
 
     // World wrap (keep ground under player)
     ground.position.z = player.pos.z + 700;
@@ -706,6 +785,7 @@ export function createGame(opts: GameOptions): Disposable {
     setHud({
       distance: player.distance,
       speed: Math.sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z),
+      health01: player.health / player.maxHealth,
       stamina01: player.stamina,
       mood01,
       threat01,
@@ -765,30 +845,30 @@ export function createGame(opts: GameOptions): Disposable {
   function tryMeleeHit(): boolean {
     // discouraged: only affects weak enemies in very close range and high threat makes it harder
     let hit = false;
-    const reach = 1.75;
+    const reach = 3.2;
     const forward = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw)).normalize();
     for (const e of enemies) {
-      if (e.kind !== "weak") continue;
       const toEnemy = e.pos.clone().sub(player.pos);
       const d = Math.sqrt(toEnemy.x * toEnemy.x + toEnemy.z * toEnemy.z);
       toEnemy.y = 0;
       toEnemy.normalize();
-      const inFront = forward.dot(toEnemy) > 0.25;
-      if (inFront && d < reach && Math.abs(e.pos.y - player.pos.y) < 1.3) {
+      const inFront = forward.dot(toEnemy) > -0.2;
+      if (inFront && d < reach && Math.abs(e.pos.y - player.pos.y) < 2.2) {
         // knockback
         const away = e.pos.clone().sub(player.pos);
         away.y = 0;
         away.normalize();
-        e.vel.addScaledVector(away, 7.0);
-        e.vel.y = 4.0;
-        e.hp -= 1;
+        e.vel.addScaledVector(away, e.kind === "strong" ? 6.5 : 9.0);
+        e.vel.y = e.kind === "strong" ? 3.0 : 5.0;
+        const damage = e.kind === "strong" ? 2 : e.kind === "lurker" ? 2 : 3;
+        e.hp -= damage;
         hit = true;
       }
     }
-    // remove dead weak enemies
+    // remove dead enemies
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
-      if (e.kind === "weak" && e.hp <= 0) {
+      if (e.hp <= 0) {
         enemyGroup.remove(e.mesh);
         if (enemyDebugBoxes[i]) {
           debugGroup.remove(enemyDebugBoxes[i]);
@@ -879,8 +959,10 @@ export function createGame(opts: GameOptions): Disposable {
     player.pos.set(0, 1.2, 6);
     player.vel.set(0, 0, 0);
     player.distance = 0;
+    player.health = player.maxHealth;
     player.stamina = 1;
     player.mantleT = 0;
+    playerDamageCooldown = 0;
     setHud({ message: undefined });
 
     for (const e of enemies) enemyGroup.remove(e.mesh);

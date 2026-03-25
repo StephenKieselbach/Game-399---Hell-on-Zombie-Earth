@@ -1,6 +1,7 @@
 export type HudState = {
   distance: number;
   speed: number;
+  health01: number;
   stamina01: number;
   threat01: number;
   mood01: number;

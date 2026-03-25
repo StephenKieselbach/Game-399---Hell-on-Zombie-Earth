@@ -10,6 +10,7 @@ export function App() {
   const [hud, setHud] = useState<HudState>({
     distance: 0,
     speed: 0,
+    health01: 1,
     stamina01: 1,
     threat01: 0,
     mood01: 0,
@@ -107,6 +108,14 @@ export function App() {
         <div className="hudRow">
           <div className="hudLabel">Distance</div>
           <div className="hudValue">{Math.floor(hud.distance)}m</div>
+        </div>
+        <div className="hudRow">
+          <div className="hudLabel">Health</div>
+          <div className="hudValue">
+            <div className="bar barHealth">
+              <div className="barFill" style={{ width: `${Math.floor(hud.health01 * 100)}%` }} />
+            </div>
+          </div>
         </div>
         <div className="hudRow">
           <div className="hudLabel">Stamina</div>

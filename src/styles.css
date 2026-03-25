@@ -89,6 +89,11 @@ body,
   border-color: rgba(255, 0, 64, 0.12);
 }
 
+.barHealth {
+  background: rgba(255, 0, 64, 0.08);
+  border-color: rgba(255, 0, 64, 0.2);
+}
+
 .barFill {
   height: 100%;
   background: linear-gradient(90deg, rgba(72, 255, 197, 0.8), rgba(46, 232, 198, 0.9));
@@ -97,6 +102,10 @@ body,
 
 .barThreat .barFill {
   background: linear-gradient(90deg, rgba(255, 156, 104, 0.92), rgba(255, 46, 94, 0.95));
+}
+
+.barHealth .barFill {
+  background: linear-gradient(90deg, rgba(255, 84, 112, 0.95), rgba(255, 36, 72, 1));
 }
 
 .hudMiniTitle {
