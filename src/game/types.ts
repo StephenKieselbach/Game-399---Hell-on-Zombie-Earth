@@ -17,6 +17,7 @@ export type GameOptions = {
 
 export type GameApi = {
   setPaused(paused: boolean): void;
+  setDebugMode(enabled: boolean): void;
 };
 
 export type Disposable = { dispose(): void } & GameApi;

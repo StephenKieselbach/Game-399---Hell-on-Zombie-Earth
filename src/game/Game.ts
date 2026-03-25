@@ -7,7 +7,7 @@ import { AssetLibrary } from "./AssetLibrary";
 type Aabb = { min: any; max: any; type: "obstacle" | "barricade" | "building" };
 type EnemyKind = "weak" | "strong" | "lurker";
 type Enemy = { kind: EnemyKind; pos: any; vel: any; mesh: any; hp: number };
-type Beacon = { pos: any; t0: number; ttl: number; mesh: any };
+type Beacon = { pos: any; t0: number; ttl: number; mesh: any; debugRing?: THREE.LineLoop };
 
 export function createGame(opts: GameOptions): Disposable {
   const { canvas } = opts;
@@ -61,6 +61,29 @@ export function createGame(opts: GameOptions): Disposable {
   scene.add(worldGroup);
 
   const colliders: Aabb[] = [];
+  const debugGroup = new THREE.Group();
+  scene.add(debugGroup);
+  let debugMode = false;
+  debugGroup.visible = debugMode;
+  const staticDebugBoxes: THREE.LineSegments[] = [];
+  const enemyDebugBoxes: THREE.LineSegments[] = [];
+  const enemyAggroRings: THREE.LineLoop[] = [];
+  const debugMatBuilding = new THREE.LineBasicMaterial({ color: 0x69d2ff });
+  const debugMatObstacle = new THREE.LineBasicMaterial({ color: 0xffb347 });
+  const debugMatBarricade = new THREE.LineBasicMaterial({ color: 0xff4d6d });
+  const debugMatEnemy = new THREE.LineBasicMaterial({ color: 0xff2d7a });
+  const debugMatPlayer = new THREE.LineBasicMaterial({ color: 0x2eff99 });
+  const debugMatAggro = new THREE.LineBasicMaterial({ color: 0x8f7bff });
+  const debugMatBeacon = new THREE.LineBasicMaterial({ color: 0x39ffd1 });
+  const debugMatMeleeCone = new THREE.LineBasicMaterial({ color: 0xfff06b });
+  const playerDebugBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.8, 1.8, 0.8)), debugMatPlayer);
+  debugGroup.add(playerDebugBox);
+  const meleeConePivot = new THREE.Group();
+  const meleeCone = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.ConeGeometry(1.0, 2.0, 18, 1, true)), debugMatMeleeCone);
+  meleeCone.rotation.x = Math.PI * 0.5;
+  meleeCone.position.set(0, 1.0, 1.2);
+  meleeConePivot.add(meleeCone);
+  debugGroup.add(meleeConePivot);
   const buildingMatA = new THREE.MeshStandardMaterial({ color: 0x202838, roughness: 0.95 });
   const buildingMatB = new THREE.MeshStandardMaterial({ color: 0x1b2030, roughness: 0.98 });
   const debrisMat = new THREE.MeshStandardMaterial({ color: 0x2a2f3b, roughness: 1.0 });
@@ -97,6 +120,12 @@ export function createGame(opts: GameOptions): Disposable {
   function addColliderBox(center: any, size: any, type: Aabb["type"]) {
     const half = size.clone().multiplyScalar(0.5);
     colliders.push({ min: center.clone().sub(half), max: center.clone().add(half), type });
+    const g = new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z));
+    const m = type === "building" ? debugMatBuilding : type === "obstacle" ? debugMatObstacle : debugMatBarricade;
+    const lines = new THREE.LineSegments(g, m);
+    lines.position.copy(center);
+    debugGroup.add(lines);
+    staticDebugBoxes.push(lines);
   }
 
   let worldBuilt = false;
@@ -144,6 +173,8 @@ export function createGame(opts: GameOptions): Disposable {
   function clearWorld() {
     while (worldGroup.children.length) worldGroup.remove(worldGroup.children[0]!);
     colliders.length = 0;
+    for (const b of staticDebugBoxes) debugGroup.remove(b);
+    staticDebugBoxes.length = 0;
   }
 
   function spawnBuildingWithAsset(targetSize: THREE.Vector3, x: number, z: number) {
@@ -342,12 +373,38 @@ export function createGame(opts: GameOptions): Disposable {
       mesh,
       hp: kind === "weak" ? 1 : kind === "lurker" ? 2 : 999
     });
+    const dbgSize = kind === "strong" ? new THREE.Vector3(1.1, 2.1, 1.1) : kind === "lurker" ? new THREE.Vector3(0.9, 1.8, 0.9) : new THREE.Vector3(0.75, 1.5, 0.75);
+    const dbg = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(dbgSize.x, dbgSize.y, dbgSize.z)), debugMatEnemy);
+    dbg.position.copy(mesh.position);
+    debugGroup.add(dbg);
+    enemyDebugBoxes.push(dbg);
+    const aggroRadius = kind === "strong" ? 20 : kind === "lurker" ? 17 : 15;
+    const aggroRing = makeXZRing(aggroRadius, debugMatAggro);
+    aggroRing.position.set(mesh.position.x, 0.05, mesh.position.z);
+    debugGroup.add(aggroRing);
+    enemyAggroRings.push(aggroRing);
   }
   for (let i = 0; i < 3; i++) spawnEnemy("weak", 30 + i * 10);
 
   const beacons: Beacon[] = [];
   const beaconMat = new THREE.MeshStandardMaterial({ color: 0x2ee8c6, emissive: 0x0f6b5d, emissiveIntensity: 1.0, roughness: 0.2 });
   const barricadeMat = new THREE.MeshStandardMaterial({ color: 0x3a3f4c, roughness: 1.0 });
+
+  // First-person melee weapon (pipe + blade)
+  const weaponPivot = new THREE.Group();
+  const weaponHandle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.03, 0.03, 0.46, 10),
+    new THREE.MeshStandardMaterial({ color: 0x2f3036, roughness: 0.85, metalness: 0.15 })
+  );
+  weaponHandle.rotation.z = Math.PI * 0.5;
+  weaponHandle.position.set(0.16, -0.1, -0.05);
+  const weaponBlade = new THREE.Mesh(
+    new THREE.BoxGeometry(0.42, 0.05, 0.03),
+    new THREE.MeshStandardMaterial({ color: 0xb9c2d4, roughness: 0.25, metalness: 0.85, emissive: 0x22110a, emissiveIntensity: 0.2 })
+  );
+  weaponBlade.position.set(0.38, -0.1, -0.05);
+  weaponPivot.add(weaponHandle, weaponBlade);
+  camera.add(weaponPivot);
 
   // Mood zones (silent -> strong enemy)
   let silentUntil = -1;
@@ -364,6 +421,7 @@ export function createGame(opts: GameOptions): Disposable {
 
   // Combat cooldown
   let attackCooldown = 0;
+  let attackAnim = 0;
   let barricadeCooldown = 0;
   let beaconCooldown = 0;
   let lurkerSpawnCooldown = 6;
@@ -457,6 +515,7 @@ export function createGame(opts: GameOptions): Disposable {
 
     // Tools & combat
     attackCooldown = Math.max(0, attackCooldown - dt);
+    attackAnim = Math.max(0, attackAnim - dt * 6.5);
     barricadeCooldown = Math.max(0, barricadeCooldown - dt);
     beaconCooldown = Math.max(0, beaconCooldown - dt);
     lurkerSpawnCooldown = Math.max(0, lurkerSpawnCooldown - dt);
@@ -464,6 +523,7 @@ export function createGame(opts: GameOptions): Disposable {
     if (player.alive && look.pointerLocked) {
       if (input.isAttacking() && attackCooldown <= 0) {
         attackCooldown = 0.22;
+        attackAnim = 1;
         const hit = tryMeleeHit();
         if (hit) audio.playHit(0.18);
       }
@@ -484,6 +544,7 @@ export function createGame(opts: GameOptions): Disposable {
       const b = beacons[i];
       if (t - b.t0 > b.ttl) {
         worldGroup.remove(b.mesh);
+        if (b.debugRing) debugGroup.remove(b.debugRing);
         beacons.splice(i, 1);
         continue;
       }
@@ -564,10 +625,20 @@ export function createGame(opts: GameOptions): Disposable {
       }
 
       e.mesh.position.copy(e.pos);
+      if (enemyDebugBoxes[i]) enemyDebugBoxes[i].position.copy(e.pos);
+      if (enemyAggroRings[i]) enemyAggroRings[i].position.set(e.pos.x, 0.05, e.pos.z);
 
       // cleanup far behind
       if (e.pos.z < player.pos.z - 80) {
         enemyGroup.remove(e.mesh);
+        if (enemyDebugBoxes[i]) {
+          debugGroup.remove(enemyDebugBoxes[i]);
+          enemyDebugBoxes.splice(i, 1);
+        }
+        if (enemyAggroRings[i]) {
+          debugGroup.remove(enemyAggroRings[i]);
+          enemyAggroRings.splice(i, 1);
+        }
         enemies.splice(i, 1);
         continue;
       }
@@ -606,10 +677,21 @@ export function createGame(opts: GameOptions): Disposable {
     const aim = player.pos.clone().add(camOffset).add(new THREE.Vector3(Math.sin(player.yaw) * 5, Math.tan(player.pitch) * 3, Math.cos(player.yaw) * 5));
     camera.lookAt(aim);
 
+    // weapon bob + swing
+    const speed01 = THREE.MathUtils.clamp(Math.sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z) / 10, 0, 1);
+    const bob = Math.sin(t * 10.5) * 0.012 * speed01;
+    const swing = 1 - Math.pow(1 - attackAnim, 2);
+    weaponPivot.position.set(0.35 + bob, -0.31 + Math.abs(bob) * 0.6, -0.45);
+    weaponPivot.rotation.set(-0.25 + swing * 0.7, -0.55 - swing * 1.0, -0.1 + swing * 0.4);
+    weaponBlade.material.emissiveIntensity = 0.2 + swing * 0.8;
+
     // World wrap (keep ground under player)
     ground.position.z = player.pos.z + 700;
     road.position.z = player.pos.z + 700;
     worldGroup.position.z = 0;
+    playerDebugBox.position.set(player.pos.x, player.pos.y + player.height * 0.5, player.pos.z);
+    meleeConePivot.position.set(player.pos.x, player.pos.y, player.pos.z);
+    meleeConePivot.rotation.set(0, player.yaw, 0);
 
     // Audio mix
     audio.setMix({ mood01, threat01, silent01 });
@@ -683,11 +765,16 @@ export function createGame(opts: GameOptions): Disposable {
   function tryMeleeHit(): boolean {
     // discouraged: only affects weak enemies in very close range and high threat makes it harder
     let hit = false;
-    const reach = 1.25;
+    const reach = 1.75;
+    const forward = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw)).normalize();
     for (const e of enemies) {
       if (e.kind !== "weak") continue;
-      const d = horizontalDist(e.pos, player.pos);
-      if (d < reach && Math.abs(e.pos.y - player.pos.y) < 1.2) {
+      const toEnemy = e.pos.clone().sub(player.pos);
+      const d = Math.sqrt(toEnemy.x * toEnemy.x + toEnemy.z * toEnemy.z);
+      toEnemy.y = 0;
+      toEnemy.normalize();
+      const inFront = forward.dot(toEnemy) > 0.25;
+      if (inFront && d < reach && Math.abs(e.pos.y - player.pos.y) < 1.3) {
         // knockback
         const away = e.pos.clone().sub(player.pos);
         away.y = 0;
@@ -703,6 +790,14 @@ export function createGame(opts: GameOptions): Disposable {
       const e = enemies[i];
       if (e.kind === "weak" && e.hp <= 0) {
         enemyGroup.remove(e.mesh);
+        if (enemyDebugBoxes[i]) {
+          debugGroup.remove(enemyDebugBoxes[i]);
+          enemyDebugBoxes.splice(i, 1);
+        }
+        if (enemyAggroRings[i]) {
+          debugGroup.remove(enemyAggroRings[i]);
+          enemyAggroRings.splice(i, 1);
+        }
         enemies.splice(i, 1);
       }
     }
@@ -742,7 +837,10 @@ export function createGame(opts: GameOptions): Disposable {
     pos.y = 0.2;
     mesh.position.copy(pos);
     worldGroup.add(mesh);
-    beacons.push({ pos: mesh.position.clone(), t0: clock.getElapsedTime(), ttl: 7.5, mesh });
+    const ring = makeXZRing(8.0, debugMatBeacon);
+    ring.position.set(pos.x, 0.03, pos.z);
+    debugGroup.add(ring);
+    beacons.push({ pos: mesh.position.clone(), t0: clock.getElapsedTime(), ttl: 7.5, mesh, debugRing: ring });
   }
 
   function chooseEnemyTarget(e: Enemy): any {
@@ -787,6 +885,15 @@ export function createGame(opts: GameOptions): Disposable {
 
     for (const e of enemies) enemyGroup.remove(e.mesh);
     enemies.length = 0;
+    for (const dbg of enemyDebugBoxes) debugGroup.remove(dbg);
+    enemyDebugBoxes.length = 0;
+    for (const ring of enemyAggroRings) debugGroup.remove(ring);
+    enemyAggroRings.length = 0;
+    for (const b of beacons) {
+      worldGroup.remove(b.mesh);
+      if (b.debugRing) debugGroup.remove(b.debugRing);
+    }
+    beacons.length = 0;
     for (let i = 0; i < 3; i++) spawnEnemy("weak", 30 + i * 10);
   }
 
@@ -807,6 +914,15 @@ export function createGame(opts: GameOptions): Disposable {
       paused = next;
       if (next) {
         setHud({ message: "Paused" });
+      } else {
+        setHud({ message: undefined });
+      }
+    },
+    setDebugMode(enabled) {
+      debugMode = enabled;
+      debugGroup.visible = enabled;
+      if (enabled) {
+        setHud({ message: "Debug hitboxes ON" });
       } else {
         setHud({ message: undefined });
       }
@@ -844,6 +960,17 @@ function horizontalDist(a: any, b: any) {
 function smoothstep(x: number) {
   x = THREE.MathUtils.clamp(x, 0, 1);
   return x * x * (3 - 2 * x);
+}
+
+function makeXZRing(radius: number, material: THREE.LineBasicMaterial) {
+  const points: THREE.Vector3[] = [];
+  const steps = 40;
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    points.push(new THREE.Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius));
+  }
+  const geom = new THREE.BufferGeometry().setFromPoints(points);
+  return new THREE.LineLoop(geom, material);
 }
 
 function mulberry32(seed: number) {

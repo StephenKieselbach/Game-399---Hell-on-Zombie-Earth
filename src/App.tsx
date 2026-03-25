@@ -4,8 +4,9 @@ import type { HudState } from "./game/types";
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const gameApiRef = useRef<{ setPaused(paused: boolean): void } | null>(null);
+  const gameApiRef = useRef<{ setPaused(paused: boolean): void; setDebugMode(enabled: boolean): void } | null>(null);
   const pausedRef = useRef(false);
+  const debugRef = useRef(false);
   const [hud, setHud] = useState<HudState>({
     distance: 0,
     speed: 0,
@@ -16,6 +17,7 @@ export function App() {
     strongs: 0
   });
   const [paused, setPaused] = useState(false);
+  const [debugMode, setDebugMode] = useState(false);
 
   const helpText = useMemo(
     () => [
@@ -30,6 +32,9 @@ export function App() {
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
+  useEffect(() => {
+    debugRef.current = debugMode;
+  }, [debugMode]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -48,6 +53,14 @@ export function App() {
         pausedRef.current = next;
         setPaused(next);
         gameApiRef.current?.setPaused(next);
+        return;
+      }
+      if (e.code === "F3") {
+        e.preventDefault();
+        const next = !debugRef.current;
+        debugRef.current = next;
+        setDebugMode(next);
+        gameApiRef.current?.setDebugMode(next);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -62,14 +75,34 @@ export function App() {
     setPaused(next);
     gameApiRef.current?.setPaused(next);
   };
+  const toggleDebug = () => {
+    const next = !debugMode;
+    setDebugMode(next);
+    gameApiRef.current?.setDebugMode(next);
+  };
 
   return (
     <div className="app">
       <header className="hud hudLeft">
         <div className="title">Hell on Zombie Earth</div>
         <div className="subtitle">Endless chase parkour prototype</div>
-        <button type="button" className="hudButton" onClick={togglePause}>
+        <button
+          type="button"
+          className="hudButton"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={togglePause}
+          tabIndex={-1}
+        >
           {paused ? "Resume" : "Pause"}
+        </button>
+        <button
+          type="button"
+          className="hudButton"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={toggleDebug}
+          tabIndex={-1}
+        >
+          {debugMode ? "Debug: ON" : "Debug: OFF"}
         </button>
         <div className="hudRow">
           <div className="hudLabel">Distance</div>
@@ -99,6 +132,7 @@ export function App() {
             {t}
           </div>
         ))}
+        <div className="hudHint">F3 toggle debug hitboxes</div>
         <div className="hudMiniTitle">Chase</div>
         <div className="hudHint">
           Enemies: <b>{hud.enemies}</b> (strong: <b>{hud.strongs}</b>)
