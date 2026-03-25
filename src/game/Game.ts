@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { Input } from "./Input";
 import { GameAudio } from "./Audio";
 import type { Disposable, GameOptions, HudState } from "./types";
@@ -344,6 +345,28 @@ export function createGame(opts: GameOptions): Disposable {
     mantleFrom: new THREE.Vector3(),
     mantleTo: new THREE.Vector3()
   };
+  let thirdPerson = false;
+  const thirdCamPos = new THREE.Vector3();
+
+  // Third-person player avatar
+  const playerAvatar = new THREE.Group();
+  const playerFallbackBody = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.35, 1.0, 6, 10),
+    new THREE.MeshStandardMaterial({ color: 0x4fb4ff, roughness: 0.6, metalness: 0.1, emissive: 0x07111c, emissiveIntensity: 0.5 })
+  );
+  playerFallbackBody.castShadow = true;
+  playerAvatar.add(playerFallbackBody);
+  playerAvatar.visible = false;
+  scene.add(playerAvatar);
+  let bossThirdPersonModel: THREE.Object3D | null = null;
+  const bossThirdBaseLocalPos = new THREE.Vector3();
+  const thirdPersonBossScale = 0.01;
+  const useBossEmbeddedAnimations = false;
+  let bossMixer: THREE.AnimationMixer | null = null;
+  let bossActionIdle: THREE.AnimationAction | null = null;
+  let bossActionRun: THREE.AnimationAction | null = null;
+  let bossActionAttack: THREE.AnimationAction | null = null;
+  let bossActionCurrent = "";
 
   // Enemies + tools
   const enemies: Enemy[] = [];
@@ -430,6 +453,7 @@ export function createGame(opts: GameOptions): Disposable {
 
   // First-person melee weapon (pipe + blade)
   const weaponPivot = new THREE.Group();
+  const weaponFallback = new THREE.Group();
   const weaponHandle = new THREE.Mesh(
     new THREE.CylinderGeometry(0.03, 0.03, 0.46, 10),
     new THREE.MeshStandardMaterial({ color: 0x2f3036, roughness: 0.85, metalness: 0.15, emissive: 0x101010, emissiveIntensity: 0.8, fog: false })
@@ -458,8 +482,81 @@ export function createGame(opts: GameOptions): Disposable {
   weaponGuard.frustumCulled = false;
   weaponGuard.renderOrder = 999;
   weaponGuard.position.set(0.26, -0.08, -0.04);
-  weaponPivot.add(weaponHandle, weaponBlade, weaponGuard);
+  weaponFallback.add(weaponHandle, weaponBlade, weaponGuard);
+  weaponPivot.add(weaponFallback);
   camera.add(weaponPivot);
+
+  // Optional external player model (expected path: public/assets/models/The Boss.fbx).
+  // If available, we render it as the held first-person model and hide primitive fallback.
+  const bossLoader: any = new (FBXLoader as any)();
+  bossLoader
+    .loadAsync("/assets/models/The Boss.fbx")
+    .then((fbx: THREE.Object3D) => {
+      fbx.traverse((o: any) => {
+        if (o?.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+          if (o.material) {
+            o.material.depthTest = false;
+            o.material.depthWrite = false;
+            o.material.fog = false;
+          }
+          o.renderOrder = 999;
+          o.frustumCulled = false;
+        }
+      });
+      // Use model as third-person avatar only (not as first-person weapon).
+      const avatarFbx = fbx.clone(true);
+      avatarFbx.traverse((o: any) => {
+        if (o?.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+          // In third person we want normal depth/fog
+          if (o.material) {
+            o.material.depthTest = true;
+            o.material.depthWrite = true;
+            o.material.fog = true;
+          }
+          o.renderOrder = 0;
+          o.frustumCulled = false;
+        }
+      });
+      // Match capsule-ish player scale in-world and center origin at feet.
+      // "The Boss.fbx" imports with very different authoring units; force sane avatar scale.
+      // Then recenter feet to ground and preserve baseline local offset.
+      avatarFbx.scale.setScalar(thirdPersonBossScale);
+      centerModelFeetAtOrigin(avatarFbx);
+      bossThirdBaseLocalPos.copy(avatarFbx.position);
+      playerFallbackBody.visible = false;
+      playerAvatar.add(avatarFbx);
+      bossThirdPersonModel = avatarFbx;
+
+      // Use embedded FBX animation clips only when explicitly enabled.
+      const clips = ((fbx as any).animations as THREE.AnimationClip[] | undefined) ?? [];
+      if (useBossEmbeddedAnimations && clips.length > 0) {
+        bossMixer = new THREE.AnimationMixer(avatarFbx);
+        const pickClip = (names: string[]) =>
+          clips.find((c) => names.some((n) => c.name.toLowerCase().includes(n))) ?? null;
+        const idleClip = pickClip(["idle", "stand"]);
+        const runClip = pickClip(["run", "walk", "jog"]);
+        const attackClip = pickClip(["attack", "hit", "punch", "slash"]);
+
+        if (idleClip) {
+          bossActionIdle = bossMixer.clipAction(idleClip);
+          bossActionIdle.play();
+          bossActionCurrent = "idle";
+        }
+        if (runClip) bossActionRun = bossMixer.clipAction(runClip);
+        if (attackClip) {
+          bossActionAttack = bossMixer.clipAction(attackClip);
+          bossActionAttack.setLoop(THREE.LoopOnce, 1);
+          bossActionAttack.clampWhenFinished = true;
+        }
+      }
+    })
+    .catch(() => {
+      // Keep primitive fallback weapon if FBX is missing/unreadable.
+    });
 
   // Mood zones (silent -> strong enemy)
   let silentUntil = -1;
@@ -508,6 +605,13 @@ export function createGame(opts: GameOptions): Disposable {
     if (look.pointerLocked && player.alive) {
       player.yaw -= look.dx * 0.0022;
       player.pitch -= look.dy * 0.0022;
+      player.pitch = THREE.MathUtils.clamp(player.pitch, -1.15, 1.15);
+    }
+    // Optional keyboard look controls (works in both first and third person)
+    if (player.alive) {
+      const keyLookSpeed = 1.7 * dt;
+      if (input.isDown("ArrowUp")) player.pitch += keyLookSpeed;
+      if (input.isDown("ArrowDown")) player.pitch -= keyLookSpeed;
       player.pitch = THREE.MathUtils.clamp(player.pitch, -1.15, 1.15);
     }
 
@@ -749,20 +853,89 @@ export function createGame(opts: GameOptions): Disposable {
     titanGroup.position.x = THREE.MathUtils.lerp(0, 18, mood01);
     titanGroup.rotation.y = Math.sin(t * 0.05) * 0.1;
 
-    // Camera follow
+    // Camera follow (first/third person)
     const camOffset = new THREE.Vector3(0, 1.7, 0);
-    camera.position.copy(player.pos).add(camOffset);
+    const forwardDir = new THREE.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw)).normalize();
     const aim = player.pos.clone().add(camOffset).add(new THREE.Vector3(Math.sin(player.yaw) * 5, Math.tan(player.pitch) * 3, Math.cos(player.yaw) * 5));
-    camera.lookAt(aim);
+    if (!thirdPerson) {
+      camera.position.copy(player.pos).add(camOffset);
+      camera.lookAt(aim);
+    } else {
+      const focus = player.pos.clone().add(new THREE.Vector3(0, 1.15, 0));
+      const upOffset = THREE.MathUtils.clamp(1.2 + player.pitch * 0.8, 0.5, 2.2);
+      const desired = focus.clone().add(new THREE.Vector3(0, upOffset, 0)).addScaledVector(forwardDir, -4.6);
+      if (thirdCamPos.lengthSq() < 0.001) thirdCamPos.copy(desired);
+      thirdCamPos.lerp(desired, 1 - Math.exp(-10 * dt));
+      camera.position.copy(thirdCamPos);
+      camera.lookAt(focus);
+    }
 
     // weapon bob + swing
     const speed01 = THREE.MathUtils.clamp(Math.sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z) / 10, 0, 1);
     const bob = Math.sin(t * 10.5) * 0.012 * speed01;
     const swing = 1 - Math.pow(1 - attackAnim, 2);
-    weaponPivot.position.set(0.62 + bob, -0.48 + Math.abs(bob) * 0.6, -0.86);
-    weaponPivot.scale.set(1.25, 1.25, 1.25);
-    weaponPivot.rotation.set(-0.2 + swing * 0.95, -0.48 - swing * 1.15, -0.04 + swing * 0.5);
-    weaponBlade.material.emissiveIntensity = 0.8 + swing * 2.2;
+    weaponPivot.visible = !thirdPerson;
+    if (!thirdPerson) {
+      weaponPivot.position.set(0.62 + bob, -0.48 + Math.abs(bob) * 0.6, -0.86);
+      weaponPivot.scale.set(1.25, 1.25, 1.25);
+      weaponPivot.rotation.set(-0.2 + swing * 0.95, -0.48 - swing * 1.15, -0.04 + swing * 0.5);
+      weaponBlade.material.emissiveIntensity = 0.8 + swing * 2.2;
+    }
+
+    // Third-person avatar follow
+    playerAvatar.visible = thirdPerson;
+    playerAvatar.position.set(player.pos.x, player.pos.y, player.pos.z);
+    playerAvatar.rotation.y = player.yaw + Math.PI;
+    if (bossThirdPersonModel) {
+      // Hard-lock transform so weird FBX root/scaling data cannot override visibility/size.
+      bossThirdPersonModel.scale.setScalar(thirdPersonBossScale);
+      const speed = Math.sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z);
+      const isMoving = speed > 0.7;
+      const isAttacking = attackAnim > 0.2;
+
+      if (bossMixer) {
+        bossMixer.update(dt);
+        let target = isAttacking ? "attack" : isMoving ? "run" : "idle";
+        if (target === "attack" && !bossActionAttack) target = isMoving ? "run" : "idle";
+        if (target === "run" && !bossActionRun) target = "idle";
+        if (target === "idle" && !bossActionIdle && bossActionRun) target = "run";
+
+        if (target !== bossActionCurrent) {
+          const current =
+            bossActionCurrent === "idle"
+              ? bossActionIdle
+              : bossActionCurrent === "run"
+              ? bossActionRun
+              : bossActionAttack;
+          const next = target === "idle" ? bossActionIdle : target === "run" ? bossActionRun : bossActionAttack;
+          current?.fadeOut(0.12);
+          if (next) {
+            if (target === "attack") {
+              next.reset();
+              next.setLoop(THREE.LoopOnce, 1);
+              next.clampWhenFinished = true;
+            }
+            next.fadeIn(0.12).play();
+          }
+          bossActionCurrent = target;
+        }
+      } else {
+        // Fallback procedural "animation" if file has no rig/clips.
+        const runPhase = t * 10.0;
+        const runAmp = THREE.MathUtils.clamp(speed / 7.5, 0, 1);
+        const runBob = Math.sin(runPhase) * 0.1 * runAmp;
+        const attackKick = (1 - Math.pow(1 - attackAnim, 2)) * 0.35;
+        bossThirdPersonModel.position.y = bossThirdBaseLocalPos.y + runBob;
+        bossThirdPersonModel.rotation.x = -attackKick + Math.sin(runPhase) * 0.12 * runAmp;
+        bossThirdPersonModel.rotation.z = Math.sin(runPhase * 0.6) * 0.1 * runAmp;
+        bossThirdPersonModel.rotation.y = Math.sin(runPhase * 0.5) * 0.06 * runAmp;
+      }
+      // Prevent animation/root-motion drift from detaching the avatar from the player.
+      bossThirdPersonModel.position.x = bossThirdBaseLocalPos.x;
+      bossThirdPersonModel.position.z = bossThirdBaseLocalPos.z;
+      // Prevent runaway scale animation channels.
+      normalizeScaleHeuristic(bossThirdPersonModel, 0.6, 3.0);
+    }
 
     // World wrap (keep ground under player)
     ground.position.z = player.pos.z + 700;
@@ -1009,6 +1182,14 @@ export function createGame(opts: GameOptions): Disposable {
         setHud({ message: undefined });
       }
     },
+    setThirdPerson(enabled) {
+      thirdPerson = enabled;
+      if (enabled) {
+        setHud({ message: "Third-person camera" });
+      } else {
+        setHud({ message: "First-person camera" });
+      }
+    },
     dispose() {
       window.cancelAnimationFrame(raf);
       window.removeEventListener("resize", resize);
@@ -1053,6 +1234,57 @@ function makeXZRing(radius: number, material: THREE.LineBasicMaterial) {
   }
   const geom = new THREE.BufferGeometry().setFromPoints(points);
   return new THREE.LineLoop(geom, material);
+}
+
+function normalizeModelToGround(model: THREE.Object3D, targetHeight: number) {
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const rawHeight = size.y;
+  const currentHeight = Number.isFinite(rawHeight) && rawHeight > 1e-4 ? rawHeight : 1;
+  // Clamp scale to avoid invisible/astronomical transforms from broken bounds.
+  const scale = THREE.MathUtils.clamp(targetHeight / currentHeight, 0.005, 25);
+  model.scale.setScalar(scale);
+
+  model.updateMatrixWorld(true);
+  const box2 = new THREE.Box3().setFromObject(model);
+  const center = new THREE.Vector3();
+  if (!Number.isFinite(box2.min.y) || !Number.isFinite(box2.max.y)) {
+    model.position.set(0, 0, 0);
+    return;
+  }
+  box2.getCenter(center);
+  // Center X/Z and place feet at y=0
+  model.position.sub(new THREE.Vector3(center.x, box2.min.y, center.z));
+}
+
+function centerModelFeetAtOrigin(model: THREE.Object3D) {
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model);
+  if (!Number.isFinite(box.min.x) || !Number.isFinite(box.min.y) || !Number.isFinite(box.min.z)) {
+    model.position.set(0, 0, 0);
+    return;
+  }
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  model.position.sub(new THREE.Vector3(center.x, box.min.y, center.z));
+}
+
+function normalizeScaleHeuristic(model: THREE.Object3D, minHeight: number, maxHeight: number) {
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const h = size.y;
+  if (!Number.isFinite(h) || h <= 1e-4) return;
+  if (h > maxHeight) {
+    const s = maxHeight / h;
+    model.scale.multiplyScalar(s);
+  } else if (h < minHeight) {
+    const s = minHeight / h;
+    model.scale.multiplyScalar(s);
+  }
 }
 
 function mulberry32(seed: number) {

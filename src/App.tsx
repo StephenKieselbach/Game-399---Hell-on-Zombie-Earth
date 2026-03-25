@@ -4,9 +4,10 @@ import type { HudState } from "./game/types";
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const gameApiRef = useRef<{ setPaused(paused: boolean): void; setDebugMode(enabled: boolean): void } | null>(null);
+  const gameApiRef = useRef<{ setPaused(paused: boolean): void; setDebugMode(enabled: boolean): void; setThirdPerson(enabled: boolean): void } | null>(null);
   const pausedRef = useRef(false);
   const debugRef = useRef(false);
+  const thirdRef = useRef(false);
   const [hud, setHud] = useState<HudState>({
     distance: 0,
     speed: 0,
@@ -19,11 +20,13 @@ export function App() {
   });
   const [paused, setPaused] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
+  const [thirdPerson, setThirdPerson] = useState(false);
 
   const helpText = useMemo(
     () => [
       "Click to lock mouse",
       "WASD move • Shift sprint • Space jump/mantle",
+      "Mouse or Arrow Up/Down to look",
       "E drop barricade • Q throw distraction • Mouse1 attack (weak demons only)",
       "Goal: survive and keep moving"
     ],
@@ -36,6 +39,9 @@ export function App() {
   useEffect(() => {
     debugRef.current = debugMode;
   }, [debugMode]);
+  useEffect(() => {
+    thirdRef.current = thirdPerson;
+  }, [thirdPerson]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -62,6 +68,14 @@ export function App() {
         debugRef.current = next;
         setDebugMode(next);
         gameApiRef.current?.setDebugMode(next);
+        return;
+      }
+      if (e.code === "KeyV") {
+        e.preventDefault();
+        const next = !thirdRef.current;
+        thirdRef.current = next;
+        setThirdPerson(next);
+        gameApiRef.current?.setThirdPerson(next);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -80,6 +94,11 @@ export function App() {
     const next = !debugMode;
     setDebugMode(next);
     gameApiRef.current?.setDebugMode(next);
+  };
+  const toggleCameraMode = () => {
+    const next = !thirdPerson;
+    setThirdPerson(next);
+    gameApiRef.current?.setThirdPerson(next);
   };
 
   return (
@@ -104,6 +123,15 @@ export function App() {
           tabIndex={-1}
         >
           {debugMode ? "Debug: ON" : "Debug: OFF"}
+        </button>
+        <button
+          type="button"
+          className="hudButton"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={toggleCameraMode}
+          tabIndex={-1}
+        >
+          {thirdPerson ? "Camera: Third" : "Camera: First"}
         </button>
         <div className="hudRow">
           <div className="hudLabel">Distance</div>
@@ -142,6 +170,7 @@ export function App() {
           </div>
         ))}
         <div className="hudHint">F3 toggle debug hitboxes</div>
+        <div className="hudHint">V toggle first/third person</div>
         <div className="hudMiniTitle">Chase</div>
         <div className="hudHint">
           Enemies: <b>{hud.enemies}</b> (strong: <b>{hud.strongs}</b>)

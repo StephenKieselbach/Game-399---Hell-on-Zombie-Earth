@@ -1,4 +1,14 @@
-type Key = "KeyW" | "KeyA" | "KeyS" | "KeyD" | "Space" | "ShiftLeft" | "KeyE" | "KeyQ";
+type Key =
+  | "KeyW"
+  | "KeyA"
+  | "KeyS"
+  | "KeyD"
+  | "Space"
+  | "ShiftLeft"
+  | "KeyE"
+  | "KeyQ"
+  | "ArrowUp"
+  | "ArrowDown";
 
 export class Input {
   private keys = new Set<string>();
