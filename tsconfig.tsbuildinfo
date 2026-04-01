@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/types-three-examples.d.ts","./src/vite-env.d.ts","./src/game/assetlibrary.ts","./src/game/audio.ts","./src/game/game.ts","./src/game/input.ts","./src/game/types.ts"],"version":"5.9.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/types-three-examples.d.ts","./src/vite-env.d.ts","./src/game/assetlibrary.ts","./src/game/audio.ts","./src/game/game.ts","./src/game/input.ts","./src/game/types.ts","./src/hooks/useaudiounlock.ts"],"version":"5.9.3"}

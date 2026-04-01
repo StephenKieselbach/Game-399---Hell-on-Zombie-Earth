@@ -1,6 +1,8 @@
+import useSound from "use-sound";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createGame } from "./game/Game";
 import type { HudState } from "./game/types";
+import { useAudioUnlock } from "./hooks/useAudioUnlock";
 
 const BEST_DISTANCE_KEY = "hoe-best-distance";
 
@@ -31,6 +33,9 @@ export function App() {
   const [debugMode, setDebugMode] = useState(false);
   const [thirdPerson, setThirdPerson] = useState(false);
   const [bestDistance, setBestDistance] = useState(readStoredBestDistance);
+
+  useAudioUnlock();
+  const [playHudClick] = useSound("/assets/audio/sfx_ui_click.wav", { volume: 0.34, interrupt: false });
 
   const helpText = useMemo(
     () => [
@@ -108,16 +113,19 @@ export function App() {
   }, []);
 
   const togglePause = () => {
+    playHudClick();
     const next = !paused;
     setPaused(next);
     gameApiRef.current?.setPaused(next);
   };
   const toggleDebug = () => {
+    playHudClick();
     const next = !debugMode;
     setDebugMode(next);
     gameApiRef.current?.setDebugMode(next);
   };
   const toggleCameraMode = () => {
+    playHudClick();
     const next = !thirdPerson;
     setThirdPerson(next);
     gameApiRef.current?.setThirdPerson(next);

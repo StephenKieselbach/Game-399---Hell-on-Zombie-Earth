@@ -599,7 +599,7 @@ export function createGame(opts: GameOptions): Disposable {
   function update(dt: number, t: number) {
     // Input + pointer lock -> audio activation
     const look = input.consumeLook();
-    if (look.pointerLocked) audio.startIfNeeded();
+    audio.ensureMusic();
 
     // Look
     if (look.pointerLocked && player.alive) {
@@ -650,6 +650,7 @@ export function createGame(opts: GameOptions): Disposable {
     // jump
     const jumpPressed = input.isDown("Space");
     if (jumpPressed && player.grounded && player.alive && player.mantleT <= 0) {
+      audio.playJump();
       player.vel.y = 6.8;
       player.grounded = false;
     }
@@ -687,17 +688,20 @@ export function createGame(opts: GameOptions): Disposable {
       if (input.isAttacking() && attackCooldown <= 0) {
         attackCooldown = 0.14;
         attackAnim = 1;
+        audio.playMeleeSwing();
         const hit = tryMeleeHit();
         if (hit) audio.playHit(0.18);
       }
       if (input.isDown("KeyE") && barricadeCooldown <= 0 && player.stamina > 0.18) {
         barricadeCooldown = 0.35;
         player.stamina = Math.max(0, player.stamina - 0.2);
+        audio.playBarricade();
         dropBarricade();
       }
       if (input.isDown("KeyQ") && beaconCooldown <= 0 && player.stamina > 0.14) {
         beaconCooldown = 0.6;
         player.stamina = Math.max(0, player.stamina - 0.15);
+        audio.playBeacon();
         throwBeacon();
       }
     }
@@ -743,10 +747,12 @@ export function createGame(opts: GameOptions): Disposable {
       silentUntil = t + 7.5 + rng() * 4.0;
       nextSilentAt = t + 32 + rng() * 24;
       forcedStrong = false;
+      audio.playSilentZone();
       setHud({ message: "…too quiet." });
     }
     if (inSilent && t > silentUntil) {
       inSilent = false;
+      audio.playRunSting();
       setHud({ message: "RUN." });
       if (!forcedStrong) {
         spawnEnemy("strong", 18);
@@ -829,7 +835,10 @@ export function createGame(opts: GameOptions): Disposable {
             playerDamageCooldown = 0.45;
             if (player.health <= 0) {
               player.alive = false;
+              audio.playDeath();
               setHud({ message: "You died. Click to restart." });
+            } else {
+              audio.playHurt(0.5 + damage * 0.012);
             }
           }
         }
@@ -945,9 +954,14 @@ export function createGame(opts: GameOptions): Disposable {
     meleeConePivot.position.set(player.pos.x, player.pos.y, player.pos.z);
     meleeConePivot.rotation.set(0, player.yaw, 0);
 
-    // Audio mix
+    // Audio mix + light run foley when grounded
+    const runSpeed = Math.sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z);
+    const footstep01 =
+      player.alive && player.grounded && player.mantleT <= 0
+        ? THREE.MathUtils.clamp(runSpeed / 8.5, 0, 1) * (input.isDown("ShiftLeft") ? 1.12 : 1)
+        : 0;
     audio.setMix({ mood01, threat01, silent01 });
-    audio.update(t, threat01, silent01);
+    audio.update(t, threat01, silent01, footstep01, dt);
 
     // Restart on click when dead
     if (!player.alive && input.isAttacking()) {
@@ -1009,6 +1023,7 @@ export function createGame(opts: GameOptions): Disposable {
           player.mantleTo.set(p.x, top, p.z + 0.2);
           player.mantleT = 0.22;
           player.vel.set(0, 0, 0);
+          audio.playMantle();
           return;
         }
       }
@@ -1128,6 +1143,7 @@ export function createGame(opts: GameOptions): Disposable {
   }
 
   function restart() {
+    audio.playRestart();
     player.alive = true;
     player.pos.set(0, 1.2, 6);
     player.vel.set(0, 0, 0);
@@ -1168,8 +1184,10 @@ export function createGame(opts: GameOptions): Disposable {
     setPaused(next) {
       paused = next;
       if (next) {
+        audio.suspend();
         setHud({ message: "Paused" });
       } else {
+        audio.resume();
         setHud({ message: undefined });
       }
     },
