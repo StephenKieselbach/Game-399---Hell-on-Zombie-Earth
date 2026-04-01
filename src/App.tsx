@@ -2,6 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createGame } from "./game/Game";
 import type { HudState } from "./game/types";
 
+const BEST_DISTANCE_KEY = "hoe-best-distance";
+
+function readStoredBestDistance(): number {
+  if (typeof window === "undefined") return 0;
+  const raw = window.localStorage.getItem(BEST_DISTANCE_KEY);
+  const n = raw == null ? NaN : Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const gameApiRef = useRef<{ setPaused(paused: boolean): void; setDebugMode(enabled: boolean): void; setThirdPerson(enabled: boolean): void } | null>(null);
@@ -21,6 +30,7 @@ export function App() {
   const [paused, setPaused] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
   const [thirdPerson, setThirdPerson] = useState(false);
+  const [bestDistance, setBestDistance] = useState(readStoredBestDistance);
 
   const helpText = useMemo(
     () => [
@@ -42,6 +52,18 @@ export function App() {
   useEffect(() => {
     thirdRef.current = thirdPerson;
   }, [thirdPerson]);
+
+  useEffect(() => {
+    setBestDistance((prev) => {
+      if (hud.distance <= prev) return prev;
+      try {
+        window.localStorage.setItem(BEST_DISTANCE_KEY, String(hud.distance));
+      } catch {
+        /* ignore quota / private mode */
+      }
+      return hud.distance;
+    });
+  }, [hud.distance]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -136,6 +158,10 @@ export function App() {
         <div className="hudRow">
           <div className="hudLabel">Distance</div>
           <div className="hudValue">{Math.floor(hud.distance)}m</div>
+        </div>
+        <div className="hudRow">
+          <div className="hudLabel">Best</div>
+          <div className="hudValue">{Math.floor(bestDistance)}m</div>
         </div>
         <div className="hudRow">
           <div className="hudLabel">Health</div>
