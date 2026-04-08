@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://cyx0msmmivng4"
+path="res://.godot/imported/building-d.obj-532b4ea27f635e0bf4e277cd2ec19faa.mesh"
+
+[deps]
+
+files=["res://.godot/imported/building-d.obj-532b4ea27f635e0bf4e277cd2ec19faa.mesh"]
+
+source_file="res://models/kenney_city/building-d.obj"
+dest_files=["res://.godot/imported/building-d.obj-532b4ea27f635e0bf4e277cd2ec19faa.mesh", "res://.godot/imported/building-d.obj-532b4ea27f635e0bf4e277cd2ec19faa.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

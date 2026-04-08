@@ -1,0 +1,188 @@
+[gd_scene load_steps=17 format=3]
+
+[ext_resource type="Script" path="res://scripts/core/bootstrap.gd" id="1_bootstrap"]
+[ext_resource type="Script" path="res://scripts/player/player_controller.gd" id="2_player"]
+[ext_resource type="Script" path="res://scripts/player/camera_rig.gd" id="3_camrig"]
+[ext_resource type="Script" path="res://scripts/world/chunk_manager.gd" id="4_chunkmgr"]
+[ext_resource type="Script" path="res://scripts/enemy/enemy_manager.gd" id="5_enemgr"]
+[ext_resource type="Script" path="res://scripts/world/tool_manager.gd" id="6_toolmgr"]
+[ext_resource type="Script" path="res://scripts/audio/audio_manager.gd" id="7_audiomgr"]
+[ext_resource type="Script" path="res://scripts/world/visual_manager.gd" id="8_vismgr"]
+[ext_resource type="Script" path="res://scripts/debug/debug_manager.gd" id="9_dbgmgr"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
+size = Vector3(40, 1, 220)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_player"]
+size = Vector3(0.8, 1.8, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_block_a"]
+size = Vector3(2.4, 1.6, 2.4)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_block_b"]
+size = Vector3(1.6, 2.0, 1.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ground"]
+size = Vector3(40, 1, 220)
+
+[sub_resource type="BoxMesh" id="BoxMesh_block_a"]
+size = Vector3(2.4, 1.6, 2.4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_block_b"]
+size = Vector3(1.6, 2.0, 1.6)
+
+[sub_resource type="SphereMesh" id="SphereMesh_titan"]
+radius = 2.5
+height = 5.0
+
+[node name="Main" type="Node3D" unique_id=503511845]
+script = ExtResource("1_bootstrap")
+
+[node name="WorldRoot" type="Node3D" parent="."]
+script = ExtResource("4_chunkmgr")
+player_path = NodePath("../Player")
+deterministic_seed = true
+world_seed = 1337
+lane_half_width = 8.5
+
+[node name="Player" type="CharacterBody3D" parent="."]
+position = Vector3(0, 1.2, 6)
+script = ExtResource("2_player")
+lane_half_width = 8.5
+
+[node name="PlayerCollision" type="CollisionShape3D" parent="Player"]
+shape = SubResource("BoxShape3D_player")
+position = Vector3(0, 0.9, 0)
+
+[node name="CameraRig" type="Node3D" parent="."]
+script = ExtResource("3_camrig")
+player_path = NodePath("../Player")
+
+[node name="Camera3D" type="Camera3D" parent="CameraRig"]
+current = true
+near = 0.05
+far = 900.0
+fov = 70.0
+
+[node name="EnemyManager" type="Node3D" parent="."]
+script = ExtResource("5_enemgr")
+player_path = NodePath("../Player")
+enemy_seed = 1337
+tool_manager_path = NodePath("../ToolManager")
+
+[node name="ToolManager" type="Node3D" parent="."]
+script = ExtResource("6_toolmgr")
+player_path = NodePath("../Player")
+enemy_manager_path = NodePath("../EnemyManager")
+
+[node name="AudioManager" type="Node3D" parent="."]
+script = ExtResource("7_audiomgr")
+
+[node name="WorldVisuals" type="Node3D" parent="."]
+script = ExtResource("8_vismgr")
+player_path = NodePath("../Player")
+world_path = NodePath("../WorldRoot")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="WorldVisuals"]
+
+[node name="Sun" type="DirectionalLight3D" parent="WorldVisuals"]
+position = Vector3(8, 18, -6)
+
+[node name="TitanProxy" type="MeshInstance3D" parent="WorldVisuals"]
+mesh = SubResource("SphereMesh_titan")
+position = Vector3(0, 5, 140)
+
+[node name="UIRoot" type="CanvasLayer" parent="."]
+
+[node name="PhaseLabel" type="Label" parent="UIRoot"]
+offset_left = 16.0
+offset_top = 12.0
+offset_right = 760.0
+offset_bottom = 40.0
+text = "Godot Migration - Phase 7"
+
+[node name="HudLabel" type="Label" parent="UIRoot"]
+offset_left = 16.0
+offset_top = 140.0
+offset_right = 560.0
+offset_bottom = 430.0
+text = "Dist: 0m  Best: 0m\nHP: 100%  Stamina: 100%  Threat: 0%\nSpeed: 0.00  Grounded: true  Mantle: false\nCamera: First  Paused: false  Debug: false\nChunks: n/a | Inside: n/a | Seed: n/a\nEnemies: n/a\nBarricades: n/a | Beacons: n/a"
+
+[node name="HealthLabel" type="Label" parent="UIRoot"]
+offset_left = 16.0
+offset_top = 44.0
+offset_right = 120.0
+offset_bottom = 64.0
+text = "Health"
+
+[node name="HealthBar" type="ProgressBar" parent="UIRoot"]
+offset_left = 16.0
+offset_top = 64.0
+offset_right = 276.0
+offset_bottom = 84.0
+value = 100.0
+show_percentage = false
+
+[node name="StaminaLabel" type="Label" parent="UIRoot"]
+offset_left = 16.0
+offset_top = 86.0
+offset_right = 120.0
+offset_bottom = 106.0
+text = "Stamina"
+
+[node name="StaminaBar" type="ProgressBar" parent="UIRoot"]
+offset_left = 16.0
+offset_top = 106.0
+offset_right = 276.0
+offset_bottom = 126.0
+value = 100.0
+show_percentage = false
+
+[node name="ThreatLabel" type="Label" parent="UIRoot"]
+offset_left = 292.0
+offset_top = 44.0
+offset_right = 372.0
+offset_bottom = 64.0
+text = "Threat"
+
+[node name="ThreatBar" type="ProgressBar" parent="UIRoot"]
+offset_left = 292.0
+offset_top = 64.0
+offset_right = 552.0
+offset_bottom = 84.0
+show_percentage = false
+
+[node name="MessageLabel" type="Label" parent="UIRoot"]
+offset_left = 292.0
+offset_top = 94.0
+offset_right = 760.0
+offset_bottom = 126.0
+text = ""
+
+[node name="PauseButton" type="Button" parent="UIRoot"]
+offset_left = 584.0
+offset_top = 44.0
+offset_right = 760.0
+offset_bottom = 72.0
+text = "Pause: OFF"
+
+[node name="DebugButton" type="Button" parent="UIRoot"]
+offset_left = 584.0
+offset_top = 76.0
+offset_right = 760.0
+offset_bottom = 104.0
+text = "Debug: OFF"
+
+[node name="CameraButton" type="Button" parent="UIRoot"]
+offset_left = 584.0
+offset_top = 108.0
+offset_right = 760.0
+offset_bottom = 136.0
+text = "Camera: First"
+
+[node name="DebugRoot" type="Node3D" parent="."]
+script = ExtResource("9_dbgmgr")
+player_path = NodePath("../Player")
+world_path = NodePath("../WorldRoot")
+enemies_path = NodePath("../EnemyManager")
+tools_path = NodePath("../ToolManager")

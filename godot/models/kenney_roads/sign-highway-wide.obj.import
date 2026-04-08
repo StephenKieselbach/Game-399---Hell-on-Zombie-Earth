@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://cbsxvfaqgp640"
+path="res://.godot/imported/sign-highway-wide.obj-1c98a0c3c6bf76a3d598ec54490a1326.mesh"
+
+[deps]
+
+files=["res://.godot/imported/sign-highway-wide.obj-1c98a0c3c6bf76a3d598ec54490a1326.mesh"]
+
+source_file="res://models/kenney_roads/sign-highway-wide.obj"
+dest_files=["res://.godot/imported/sign-highway-wide.obj-1c98a0c3c6bf76a3d598ec54490a1326.mesh", "res://.godot/imported/sign-highway-wide.obj-1c98a0c3c6bf76a3d598ec54490a1326.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false
