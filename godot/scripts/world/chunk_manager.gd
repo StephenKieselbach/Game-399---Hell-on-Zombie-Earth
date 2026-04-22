@@ -218,11 +218,12 @@ func _add_obstacles(parent: Node3D, index: int) -> void:
 		if obstacle_mesh != null:
 			mesh.mesh = obstacle_mesh
 			_fit_mesh_to_size(mesh, box.size)
+			_place_mesh_on_ground(mesh)
 		else:
 			var mesh_box := BoxMesh.new()
 			mesh_box.size = box.size
 			mesh.mesh = mesh_box
-		mesh.position = shape.position
+			mesh.position = shape.position
 		_style_mesh(mesh, 0.58)
 		obstacle.add_child(mesh)
 

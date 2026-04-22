@@ -21,6 +21,7 @@ extends Node3D
 var _paused: bool = false
 var _debug_enabled: bool = false
 var _distance_best: float = 0.0
+var _run_distance: float = 0.0
 var _save_path := "user://save.cfg"
 var _time_accum: float = 0.0
 var _in_silent: bool = false
@@ -66,15 +67,16 @@ func _input(event: InputEvent) -> void:
 
 func _process(_delta: float) -> void:
 	_time_accum += _delta
-	var distance := 0.0
+	var distance_now := 0.0
 	var speed := 0.0
 	var grounded := false
 	var mantle := false
 	var health01 := 1.0
 	var stamina01 := 1.0
 	if _player != null:
-		distance = max(0.0, _player.global_position.z - 6.0)
-		_distance_best = max(_distance_best, distance)
+		distance_now = max(0.0, _player.global_position.z - 6.0)
+		_run_distance = max(_run_distance, distance_now)
+		_distance_best = max(_distance_best, _run_distance)
 		speed = Vector2(_player.velocity.x, _player.velocity.z).length()
 		grounded = _player.is_on_floor()
 		mantle = bool(_player.get("mantle_active"))
@@ -93,7 +95,9 @@ func _process(_delta: float) -> void:
 	if _tools != null and _tools.has_method("get_status_line"):
 		tools_line = _tools.call("get_status_line")
 	var threat01 := 0.0
-	if _enemies != null and _enemies.has_method("get_threat01"):
+	if _enemies != null and _enemies.has_method("get_debug_enemies") and _player != null:
+		threat01 = _compute_web_style_threat(_player.global_position)
+	elif _enemies != null and _enemies.has_method("get_threat01"):
 		threat01 = float(_enemies.call("get_threat01"))
 	var inside_silent01 := 1.0 if (_world != null and _world.has_method("is_inside_building") and bool(_world.call("is_inside_building"))) else 0.0
 	_update_silent_zone_flow()
@@ -101,13 +105,14 @@ func _process(_delta: float) -> void:
 	if _in_silent:
 		timed_silent01 = clamp((_silent_until - _time_accum) / 2.5, 0.0, 1.0)
 	var silent01: float = max(inside_silent01, timed_silent01)
-	var mood01: float = clamp(distance / 900.0, 0.0, 1.0)
+	var audio_mood01: float = clamp(_distance_best / 900.0, 0.0, 1.0)
+	var visual_mood01: float = clamp(_run_distance / 900.0, 0.0, 1.0)
 	var alive := true if _player == null else bool(_player.get("alive"))
 	var death_msg := ""
 	if _enemies != null and _enemies.has_method("get_death_message"):
 		death_msg = String(_enemies.call("get_death_message"))
 	_hud_label.text = "Dist: %dm  Best: %dm\nHP: %d%%  Stamina: %d%%  Threat: %d%%\nSpeed: %.2f  Grounded: %s  Mantle: %s\nCamera: %s  Paused: %s  Debug: %s\n%s\n%s\n%s" % [
-		int(distance), int(_distance_best),
+		int(_run_distance), int(_distance_best),
 		int(health01 * 100.0), int(stamina01 * 100.0), int(threat01 * 100.0),
 		speed, str(grounded), str(mantle),
 		cam_mode, str(_paused), str(_debug_enabled),
@@ -119,23 +124,17 @@ func _process(_delta: float) -> void:
 	if not alive:
 		_hud_label.text += "\n" + death_msg + " (LMB)"
 		if Input.is_action_just_pressed("attack"):
-			_player.call("revive", Vector3(0, 1.2, _player.global_position.z + 2.0))
-			if _enemies != null and _enemies.has_method("restart"):
-				_enemies.call("restart")
-			if _tools != null and _tools.has_method("restart"):
-				_tools.call("restart")
-			if _audio != null and _audio.has_method("play_sfx"):
-				_audio.call("play_sfx", "restart", 0.4, 0.92)
+			_restart_run()
 	if _audio != null:
 		if _audio.has_method("set_mix"):
-			_audio.call("set_mix", mood01, threat01, silent01)
+			_audio.call("set_mix", audio_mood01, threat01, silent01)
 		if _audio.has_method("update_ambient"):
 			var footstep01 := 0.0
 			if _player != null and grounded and not mantle and alive:
 				footstep01 = clamp(speed / 8.5, 0.0, 1.0)
 			_audio.call("update_ambient", _time_accum, threat01, silent01, footstep01)
 	if _visuals != null and _visuals.has_method("set_visual_mix"):
-		_visuals.call("set_visual_mix", mood01, threat01, silent01, _time_accum)
+		_visuals.call("set_visual_mix", visual_mood01, threat01, silent01, _time_accum)
 	if Engine.get_process_frames() % 30 == 0:
 		_save_save_data()
 
@@ -198,6 +197,32 @@ func _update_silent_zone_flow() -> void:
 func _show_status(msg: String, duration: float) -> void:
 	_status_msg = msg
 	_status_msg_until = _time_accum + duration
+
+func _restart_run() -> void:
+	if _player != null:
+		_player.call("revive", Vector3(0, 1.2, 6.0))
+	_run_distance = 0.0
+	if _enemies != null and _enemies.has_method("restart"):
+		_enemies.call("restart")
+	if _tools != null and _tools.has_method("restart"):
+		_tools.call("restart")
+	if _audio != null and _audio.has_method("play_sfx"):
+		_audio.call("play_sfx", "restart", 0.4, 0.92)
+
+func _compute_web_style_threat(player_pos: Vector3) -> float:
+	var entries: Array = _enemies.call("get_debug_enemies")
+	if entries.is_empty():
+		return 0.0
+	var closest := INF
+	for e in entries:
+		if typeof(e) != TYPE_DICTIONARY or not e.has("pos"):
+			continue
+		var ep: Vector3 = e["pos"]
+		var d := Vector2(ep.x - player_pos.x, ep.z - player_pos.z).length()
+		closest = min(closest, d)
+	if not is_finite(closest):
+		return 0.0
+	return clamp(1.0 - closest / 18.0, 0.0, 1.0)
 
 func _print_input_status() -> void:
 	var required_actions := [

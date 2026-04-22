@@ -3,10 +3,8 @@ extends Node3D
 const MUSIC_BUS := "Music"
 const SFX_BUS := "SFX"
 const UI_BUS := "UI"
-
-var _music_a: AudioStreamPlayer
-var _music_b: AudioStreamPlayer
-var _music_c: AudioStreamPlayer
+var _music_main: AudioStreamPlayer
+var _music_hype: AudioStreamPlayer
 var _sfx: Dictionary = {}
 var _next_impact_t: float = 0.0
 var _next_stomp_t: float = 0.0
@@ -16,9 +14,11 @@ func _ready() -> void:
 	_ensure_bus(MUSIC_BUS)
 	_ensure_bus(SFX_BUS)
 	_ensure_bus(UI_BUS)
-	_music_a = _make_player("MusicA", MUSIC_BUS, "res://audio/music_orchestral_chase.wav", true)
-	_music_b = _make_player("MusicB", MUSIC_BUS, "res://audio/music_orchestral_dungeon.ogg", true)
-	_music_c = _make_player("MusicC", MUSIC_BUS, "res://audio/music_symphonic_metal.wav", true)
+	# Use two distinct tracks so the mix audibly changes in gameplay.
+	_music_main = _make_player("MusicMain", MUSIC_BUS, "res://audio/music_orchestral_chase.wav", true)
+	_music_hype = _make_player("MusicHype", MUSIC_BUS, "res://audio/music_orchestral_dungeon.ogg", true)
+	if _music_hype != null:
+		_music_hype.pitch_scale = 1.03
 	_register_sfx("jump", "res://audio/sfx_jump.ogg")
 	_register_sfx("mantle", "res://audio/sfx_mantle.ogg")
 	_register_sfx("swing", "res://audio/sfx_swing.ogg")
@@ -37,9 +37,10 @@ func _ready() -> void:
 	_ensure_music_running()
 
 func _ensure_music_running() -> void:
-	for p in [_music_a, _music_b, _music_c]:
-		if p != null and not p.playing:
-			p.play()
+	if _music_main != null and not _music_main.playing:
+		_music_main.play()
+	if _music_hype != null and not _music_hype.playing:
+		_music_hype.play(3.0)
 
 func set_paused_audio(paused: bool) -> void:
 	if paused:
@@ -52,29 +53,23 @@ func set_paused_audio(paused: bool) -> void:
 
 func set_mix(mood01: float, threat01: float, silent01: float) -> void:
 	_ensure_music_running()
-	var duck: float = 1.0 - 0.9 * silent01
-	_music_a.volume_db = linear_to_db(clamp(lerp(0.24, 0.46, mood01) * lerp(0.85, 1.0, threat01) * duck, 0.001, 1.0))
-	_music_b.volume_db = linear_to_db(clamp(lerp(0.12, 0.30, mood01) * lerp(0.45, 1.0, threat01) * duck, 0.001, 1.0))
-	_music_c.volume_db = linear_to_db(clamp(lerp(0.10, 0.34, mood01) * lerp(0.68, 1.0, threat01) * duck, 0.001, 1.0))
-	var rate: float = clamp(lerp(0.94, 1.05, threat01 * 0.55 + mood01 * 0.45) * (1.0 - 0.05 * silent01), 0.88, 1.10)
-	_music_a.pitch_scale = rate
-	_music_b.pitch_scale = clamp(rate * 0.985, 0.88, 1.06)
-	_music_c.pitch_scale = clamp(rate * 1.01, 0.92, 1.12)
+	var panic01: float = clamp(threat01 * 0.78 + mood01 * 0.22, 0.0, 1.0)
+	var surge01: float = smoothstep(0.35, 0.85, panic01)
+	var duck: float = 1.0 - 0.84 * silent01
+	# Distinct layering: chase bed steady, dungeon tension rises with threat.
+	var bed: float = lerp(0.34, 0.66, panic01) * (1.0 - 0.10 * surge01) * duck
+	var hype: float = lerp(0.00, 0.62, panic01) * (1.0 + 0.18 * surge01) * duck
+	if _music_main != null:
+		_music_main.volume_db = linear_to_db(clamp(bed, 0.001, 1.0))
+		_music_main.pitch_scale = lerp(0.97, 1.05, panic01)
+	if _music_hype != null:
+		_music_hype.volume_db = linear_to_db(clamp(hype, 0.001, 1.0))
+		_music_hype.pitch_scale = lerp(0.98, 1.08, panic01)
 
 func update_ambient(time_s: float, threat01: float, silent01: float, footstep01: float) -> void:
 	if silent01 > 0.85:
 		return
-	if time_s >= _next_impact_t:
-		var spacing: float = lerp(5.0, 1.6, min(1.0, threat01 * 0.8 + time_s * 0.003))
-		_next_impact_t = time_s + spacing + randf() * spacing
-		if randf() < 0.45:
-			play_sfx("impact_a", 0.13 + threat01 * 0.18, 0.74 + randf() * 0.2)
-		else:
-			play_sfx("impact_b", 0.13 + threat01 * 0.18, 0.68 + randf() * 0.2)
-	if time_s >= _next_stomp_t:
-		var spacing2: float = lerp(6.0, 2.5, min(1.0, time_s * 0.002))
-		_next_stomp_t = time_s + spacing2 + randf() * spacing2
-		play_sfx("stomp", 0.14 + threat01 * 0.14, 0.48 + randf() * 0.14)
+	# Keep ambient impacts/stomps muted for now; users reported static-like artifacts.
 	if footstep01 > 0.15 and time_s >= _next_step_t:
 		_next_step_t = time_s + lerp(0.38, 0.22, footstep01)
 		play_sfx("footstep", 0.16 * footstep01, 0.9 + randf() * 0.1)
@@ -114,3 +109,4 @@ func _ensure_bus(bus_name: String) -> void:
 	AudioServer.add_bus(AudioServer.get_bus_count())
 	var new_idx := AudioServer.get_bus_count() - 1
 	AudioServer.set_bus_name(new_idx, bus_name)
+

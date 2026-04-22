@@ -22,18 +22,26 @@ var _dead_message: String = ""
 var _threat01: float = 0.0
 var _frame_flip: bool = false
 @export var max_sim_distance: float = 120.0
+const ENEMY_MAX_HP := 3
+const MELEE_DAMAGE := 1
+const MELEE_REACH := 4.8
+const MELEE_HEIGHT_REACH := 3.2
+const MELEE_FRONT_DOT := -0.65
 var _enemy_mesh_paths := {
 	"weak": [
-		"res://models/kenney_roads/construction-cone.obj",
-		"res://models/kenney_roads/construction-light.obj"
+		"res://models/kenney_roads/road-straight-barrier-end.obj",
+		"res://models/kenney_roads/construction-barrier.obj",
+		"res://models/kenney_city/building-skyscraper-c.obj"
 	],
 	"strong": [
 		"res://models/kenney_city/building-skyscraper-a.obj",
-		"res://models/kenney_city/building-skyscraper-b.obj"
+		"res://models/kenney_city/building-skyscraper-b.obj",
+		"res://models/kenney_city/building-skyscraper-d.obj"
 	],
 	"lurker": [
-		"res://models/kenney_roads/sign-highway-detailed.obj",
-		"res://models/kenney_roads/road-straight-barrier-end.obj"
+		"res://models/kenney_roads/road-side-barrier.obj",
+		"res://models/kenney_roads/road-straight-barrier-end.obj",
+		"res://models/kenney_city/building-skyscraper-e.obj"
 	]
 }
 
@@ -97,23 +105,17 @@ func try_melee_hit() -> bool:
 		var to_enemy := ep - p
 		var horiz := Vector2(to_enemy.x, to_enemy.z)
 		var d := horiz.length()
-		if d > 3.2 or absf(to_enemy.y) > 2.2:
+		if d > MELEE_REACH or absf(to_enemy.y) > MELEE_HEIGHT_REACH:
 			continue
 		var dir := Vector3(to_enemy.x, 0.0, to_enemy.z).normalized()
-		var in_front := dir.dot(fwd) > -0.2
-		if not in_front:
+		var in_front := dir.dot(fwd) > MELEE_FRONT_DOT
+		if not in_front and d > 2.2:
 			continue
 		hit_any = true
-		var kind: String = e["kind"]
-		var damage := 3
-		if kind == "lurker":
-			damage = 2
-		elif kind == "strong":
-			damage = 2
-		e["hp"] = int(e["hp"]) - damage
+		e["hp"] = int(e["hp"]) - MELEE_DAMAGE
 		if int(e["hp"]) <= 0:
 			to_remove.append(i)
-			enemy_killed.emit(kind)
+			enemy_killed.emit(String(e["kind"]))
 		_enemies[i] = e
 		melee_hit.emit()
 	for i in range(to_remove.size() - 1, -1, -1):
@@ -179,16 +181,22 @@ func _update_enemies(delta: float) -> void:
 		var to: Vector3 = target - ep
 		to.y = 0.0
 		var dist: float = max(0.001, to.length())
+		closest = min(closest, Vector2(ep.x - p.x, ep.z - p.z).length())
 		if dist > max_sim_distance:
 			continue
 		var dir: Vector3 = to / dist
-		var speed: float = 7.2
+		var speed: float = 5.8
 		if kind == "weak":
-			speed = lerp(5.8, 8.8, clamp(_distance_max / 900.0, 0.0, 1.0))
+			speed = lerp(4.3, 5.6, clamp(_distance_max / 900.0, 0.0, 1.0))
 		elif kind == "strong":
-			speed = lerp(7.0, 10.8, clamp(_distance_max / 900.0, 0.0, 1.0))
+			speed = lerp(4.9, 6.2, clamp(_distance_max / 900.0, 0.0, 1.0))
 		elif kind == "lurker":
-			speed = lerp(8.0, 11.8, clamp(_distance_max / 900.0, 0.0, 1.0))
+			speed = lerp(5.2, 6.6, clamp(_distance_max / 900.0, 0.0, 1.0))
+
+		# Player should usually outrun enemies.
+		# Only add pressure when the horde is very dense.
+		var crowd01: float = clamp((float(_enemies.size()) - 10.0) / 8.0, 0.0, 1.0)
+		speed *= lerp(1.0, 1.1, crowd01)
 
 		var lane_bias: float = clamp(p.x - ep.x, -2.5, 2.5) * (0.9 if kind == "lurker" else 0.6)
 		dir.x += lane_bias * 0.08
@@ -199,9 +207,19 @@ func _update_enemies(delta: float) -> void:
 		if _tools != null and _tools.has_method("get_enemy_slow_factor"):
 			var slow: float = float(_tools.call("get_enemy_slow_factor", ep, kind))
 			ev *= slow
-		if kind == "lurker" and dist > 6.0 and dist < 18.0 and _rng.randf() < delta * 0.8:
-			var side := -1.0 if p.x > 0.0 else 1.0
-			ev.x += side * 8.0
+		# If an enemy is stalled by obstacles for too long, give it a brief push
+		# so stalled groups eventually rejoin the chase.
+		var stuck_t: float = float(e.get("stuck_t", 0.0))
+		var horiz_speed := Vector2(ev.x, ev.z).length()
+		if dist > 4.0 and horiz_speed < 1.0:
+			stuck_t += delta
+		else:
+			stuck_t = maxf(0.0, stuck_t - delta * 0.5)
+		if stuck_t > 1.6:
+			ev.x += dir.x * 2.8
+			ev.z += dir.z * 2.8
+			stuck_t = 0.4
+		# Disable old side-dash behavior; it made enemies cling too aggressively.
 
 		ep += ev * delta
 		if ep.y < 0.0:
@@ -212,7 +230,11 @@ func _update_enemies(delta: float) -> void:
 		if is_instance_valid(node):
 			node.global_position = ep
 			node.look_at(ep + Vector3(ev.x, 0.0, ev.z), Vector3.UP)
-		closest = min(closest, Vector2(ep.x - p.x, ep.z - p.z).length())
+			var visual: Node3D = e.get("visual", null)
+			if visual != null and is_instance_valid(visual):
+				var t := Time.get_ticks_msec() * 0.001
+				var phase: float = float(e.get("hover_phase", 0.0))
+				visual.position.y = 1.0 + sin(t * 2.2 + phase) * 0.14
 
 		# Contact damage
 		if bool(_player.get("alive")):
@@ -240,6 +262,7 @@ func _update_enemies(delta: float) -> void:
 
 		e["pos"] = ep
 		e["vel"] = ev
+		e["stuck_t"] = stuck_t
 		_enemies[i] = e
 
 	for i in range(remove_idx.size() - 1, -1, -1):
@@ -270,19 +293,11 @@ func _spawn_enemy(kind: String, z_dist: float, ahead: bool) -> void:
 	var p := _player.global_position
 	var e_node := CharacterBody3D.new()
 	e_node.name = "Enemy_%s" % kind
-	var mesh := MeshInstance3D.new()
 	var capsule := CapsuleMesh.new()
 	capsule.height = 1.2 if kind != "strong" else 1.5
 	capsule.radius = 0.32 if kind != "strong" else 0.42
-	var visual_mesh: Mesh = _load_enemy_mesh(kind)
-	if visual_mesh != null:
-		mesh.mesh = visual_mesh
-		_fit_mesh_to_size(mesh, Vector3(capsule.radius * 2.0, capsule.height + capsule.radius * 2.0, capsule.radius * 2.0))
-	else:
-		mesh.mesh = capsule
-	_style_enemy_mesh(mesh, kind)
-	mesh.position = Vector3(0.0, 0.9, 0.0)
-	e_node.add_child(mesh)
+	var visual := _build_floating_humanoid(kind)
+	e_node.add_child(visual)
 
 	var col := CollisionShape3D.new()
 	var shape := CapsuleShape3D.new()
@@ -297,17 +312,15 @@ func _spawn_enemy(kind: String, z_dist: float, ahead: bool) -> void:
 	e_node.position = Vector3(x, 0.0, z)
 	add_child(e_node)
 
-	var hp := 2
-	if kind == "lurker":
-		hp = 4
-	elif kind == "strong":
-		hp = 10
 	_enemies.append({
 		"node": e_node,
 		"kind": kind,
-		"hp": hp,
+		"hp": ENEMY_MAX_HP,
 		"pos": e_node.position,
-		"vel": Vector3.ZERO
+		"vel": Vector3.ZERO,
+		"stuck_t": 0.0,
+		"visual": visual,
+		"hover_phase": _rng.randf() * TAU
 	})
 
 func _remove_enemy(index: int) -> void:
@@ -363,3 +376,47 @@ func _style_enemy_mesh(mesh_node: MeshInstance3D, kind: String) -> void:
 	m.roughness = 0.7
 	m.metallic = 0.12
 	mesh_node.material_override = m
+
+func _build_floating_humanoid(kind: String) -> Node3D:
+	var root := Node3D.new()
+	root.name = "FloatingHumanoid"
+	root.position = Vector3(0.0, 1.0, 0.0)
+
+	var torso := MeshInstance3D.new()
+	var torso_mesh := CapsuleMesh.new()
+	torso_mesh.radius = 0.34 if kind == "strong" else (0.29 if kind == "lurker" else 0.26)
+	torso_mesh.height = 0.9 if kind == "strong" else (0.78 if kind == "lurker" else 0.7)
+	torso.mesh = torso_mesh
+	torso.position = Vector3(0.0, 0.42, 0.0)
+	_style_enemy_mesh(torso, kind)
+	root.add_child(torso)
+
+	var head := MeshInstance3D.new()
+	var head_mesh := SphereMesh.new()
+	head_mesh.radius = 0.24 if kind == "strong" else 0.2
+	head.mesh = head_mesh
+	head.position = Vector3(0.0, 1.06 if kind == "strong" else 0.95, 0.0)
+	_style_enemy_mesh(head, kind)
+	root.add_child(head)
+
+	var arm_l := MeshInstance3D.new()
+	var arm_l_mesh := CapsuleMesh.new()
+	arm_l_mesh.radius = 0.085 if kind == "strong" else 0.07
+	arm_l_mesh.height = 0.5 if kind == "strong" else 0.44
+	arm_l.mesh = arm_l_mesh
+	arm_l.position = Vector3(-0.34, 0.5, 0.0)
+	arm_l.rotation_degrees = Vector3(0.0, 0.0, 13.0)
+	_style_enemy_mesh(arm_l, kind)
+	root.add_child(arm_l)
+
+	var arm_r := MeshInstance3D.new()
+	var arm_r_mesh := CapsuleMesh.new()
+	arm_r_mesh.radius = 0.085 if kind == "strong" else 0.07
+	arm_r_mesh.height = 0.5 if kind == "strong" else 0.44
+	arm_r.mesh = arm_r_mesh
+	arm_r.position = Vector3(0.34, 0.5, 0.0)
+	arm_r.rotation_degrees = Vector3(0.0, 0.0, -13.0)
+	_style_enemy_mesh(arm_r, kind)
+	root.add_child(arm_r)
+
+	return root
